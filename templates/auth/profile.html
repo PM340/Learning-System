@@ -1,0 +1,134 @@
+{% extends 'base.html' %}
+{% block title %}My Profile — Acadex LMS{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h3 class="fw-bold mb-0">Profile Settings</h3>
+        <p class="text-muted small mb-0">Manage your profile photo, display name, academic bio, and private password.</p>
+    </div>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-4">
+        <div class="card p-4 text-center">
+            <div class="mx-auto mb-3 position-relative" style="width: 104px; height: 104px;">
+                {% if user.profile_photo %}
+                <img src="{{ user.profile_photo.url }}" alt="{{ user.full_name }}" id="profilePhotoPreview"
+                     class="rounded-circle object-fit-cover border border-2 border-primary shadow-sm"
+                     style="width: 104px; height: 104px;">
+                {% else %}
+                <img src="" alt="" id="profilePhotoPreview"
+                     class="rounded-circle object-fit-cover border border-2 border-primary shadow-sm d-none"
+                     style="width: 104px; height: 104px;">
+                <div id="profileInitialsFallback"
+                     class="d-flex align-items-center justify-content-center rounded-circle text-white fw-bold fs-2 shadow-sm"
+                     style="width: 104px; height: 104px; background: #1d4ed8;">
+                    {{ user.initials }}
+                </div>
+                {% endif %}
+            </div>
+            <h5 class="fw-bold mb-1">{{ user.full_name }}</h5>
+            <div class="mb-2">
+                <span class="badge bg-primary">{{ user.get_role_display }}</span>
+                <span class="badge bg-secondary">{{ user.roll_number }}</span>
+            </div>
+            {% if user.student_class %}
+            <p class="small text-muted mb-0">
+                Class / Department: <strong>{{ user.student_class.name }}</strong>
+                {% if user.semester %}<span class="badge bg-primary ms-1">{{ user.semester }}</span>{% endif %}
+            </p>
+            {% elif user.assigned_classes.exists %}
+            <p class="small text-muted mb-0">Assigned Classes:
+                {% for c in user.assigned_classes.all %}
+                <span class="badge bg-light text-dark border">{{ c.name }}</span>
+                {% endfor %}
+            </p>
+            {% endif %}
+        </div>
+    </div>
+    <div class="col-lg-8">
+        <div class="card p-4">
+            <h5 class="fw-bold mb-3">Edit Profile Details &amp; Photo</h5>
+            {% if form.non_field_errors %}
+            <div class="alert alert-danger small">{{ form.non_field_errors|striptags }}</div>
+            {% endif %}
+            <form method="post" enctype="multipart/form-data">
+                {% csrf_token %}
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold">Roll Number / System ID</label>
+                        <input type="text" class="form-control bg-light" value="{{ user.roll_number }}" readonly>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold">Full Name</label>
+                        {{ form.full_name }}
+                        {% if form.full_name.errors %}
+                        <div class="text-danger small mt-1">{{ form.full_name.errors|striptags }}</div>
+                        {% endif %}
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label fw-semibold">Profile Photo (.png, .jpg, .jpeg, .webp — max 5 MB)</label>
+                        {{ form.profile_photo }}
+                        {% if form.profile_photo.errors %}
+                        <div class="text-danger small mt-1">{{ form.profile_photo.errors|striptags }}</div>
+                        {% endif %}
+                        {% if user.profile_photo %}
+                        <div class="form-check mt-2">
+                            {{ form.remove_photo }}
+                            <label class="form-check-label small text-danger" for="{{ form.remove_photo.id_for_label }}">
+                                Remove current profile photo
+                            </label>
+                        </div>
+                        {% endif %}
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label fw-semibold">Bio / Academic Notes</label>
+                        {{ form.bio }}
+                    </div>
+                    <div class="col-12"><hr class="my-1"></div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold">{{ form.new_password.label }}</label>
+                        {{ form.new_password }}
+                        {% if form.new_password.errors %}
+                        <div class="text-danger small mt-1">{{ form.new_password.errors|striptags }}</div>
+                        {% endif %}
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold">{{ form.confirm_password.label }}</label>
+                        {{ form.confirm_password }}
+                        {% if form.confirm_password.errors %}
+                        <div class="text-danger small mt-1">{{ form.confirm_password.errors|striptags }}</div>
+                        {% endif %}
+                    </div>
+                </div>
+                <div class="mt-4">
+                    <button type="submit" class="btn btn-primary px-4">
+                        <i class="bi bi-save me-1"></i>Save Changes
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    (function () {
+        const input = document.getElementById('id_profile_photo_input');
+        const preview = document.getElementById('profilePhotoPreview');
+        const fallback = document.getElementById('profileInitialsFallback');
+        if (!input || !preview) return;
+
+        input.addEventListener('change', function () {
+            const file = input.files && input.files[0];
+            if (!file) return;
+            const url = URL.createObjectURL(file);
+            preview.src = url;
+            preview.classList.remove('d-none');
+            if (fallback) fallback.classList.add('d-none');
+        });
+    })();
+</script>
+{% endblock %}
