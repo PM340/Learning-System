@@ -659,3 +659,54 @@ class MessageReadReceipt(models.Model):
 
     def __str__(self):
         return f"{self.user.roll_number} read #{self.message_id}"
+class ClassMaterial(models.Model):
+    """Study materials, notes, slides, and reference links uploaded by Teachers or Super Admin."""
+    TYPE_NOTES = 'NOTES'
+    TYPE_SLIDES = 'SLIDES'
+    TYPE_SYLLABUS = 'SYLLABUS'
+    TYPE_LAB = 'LAB'
+    TYPE_OTHER = 'OTHER'
+    TYPE_CHOICES = [
+        (TYPE_NOTES, 'Lecture Notes / PDF'),
+        (TYPE_SLIDES, 'Presentation / Slides'),
+        (TYPE_SYLLABUS, 'Syllabus / Handbook'),
+        (TYPE_LAB, 'Lab Manual / Practical'),
+        (TYPE_OTHER, 'Reference Link / Other'),
+    ]
+
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    academic_class = models.ForeignKey(AcademicClass, on_delete=models.CASCADE, related_name='materials')
+    subject = models.ForeignKey(
+        Subject,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='materials',
+    )
+    semester = models.CharField(
+        max_length=20,
+        choices=[('', 'All Semesters')] + CustomUser.SEMESTER_CHOICES[1:],
+        blank=True,
+        default='',
+    )
+    material_type = models.CharField(max_length=20, choices=TYPE_CHOICES, default=TYPE_NOTES)
+    file = models.FileField(
+        upload_to='class_materials/',
+        blank=True,
+        null=True,
+        validators=[
+            FileExtensionValidator([
+                'pdf', 'docx', 'doc', 'pptx', 'ppt', 'xlsx', 'txt', 'png', 'jpg', 'jpeg', 'webp', 'zip',
+            ])
+        ],
+    )
+    external_link = models.URLField(blank=True, verbose_name='External Resource / Video Link (optional)')
+    uploaded_by = models.ForeignKey(CustomUser, on_delete=models.CASCADE, related_name='uploaded_materials')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.title} ({self.academic_class.name})"
