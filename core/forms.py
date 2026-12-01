@@ -68,7 +68,42 @@ class ForcePasswordChangeForm(forms.Form):
             raise ValidationError('Please choose a private password different from your default onboarding password.')
         return cleaned
 
+class ClassMaterialForm(forms.ModelForm):
+    class Meta:
+        model = ClassMaterial
+        fields = [
+            'title', 'academic_class', 'subject', 'semester',
+            'material_type', 'file', 'external_link', 'description',
+        ]
+        widgets = {
+            'title': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'e.g. Unit 2 Financial Accounting Notes'}),
+            'academic_class': forms.Select(attrs={'class': 'form-select'}),
+            'subject': forms.Select(attrs={'class': 'form-select'}),
+            'semester': forms.Select(attrs={'class': 'form-select'}),
+            'material_type': forms.Select(attrs={'class': 'form-select'}),
+            'file': forms.FileInput(attrs={
+                'class': 'form-control',
+                'accept': '.pdf,.docx,.doc,.pptx,.ppt,.xlsx,.txt,.png,.jpg,.jpeg,.webp,.zip',
+            }),
+            'external_link': forms.URLInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'https://... (optional video, slides, or reference URL)',
+            }),
+            'description': forms.Textarea(attrs={
+                'class': 'form-control',
+                'rows': 3,
+                'placeholder': 'Short summary, chapter coverage, or study instructions...',
+            }),
+        }
 
+    def clean(self):
+        cleaned = super().clean()
+        uploaded_file = cleaned.get('file')
+        ext_link = (cleaned.get('external_link') or '').strip()
+        has_existing_file = bool(self.instance and self.instance.pk and self.instance.file)
+        if not uploaded_file and not has_existing_file and not ext_link:
+            raise ValidationError('Please upload a study material file or provide an external resource link.')
+        return cleaned
 class ProfileUpdateForm(forms.ModelForm):
     remove_photo = forms.BooleanField(
         required=False,
