@@ -39,6 +39,7 @@ from .forms import (
     QuestionForm,
     SubjectForm,
     UserCreateForm,
+    ClassMaterialForm,
 )
 from .services import (
     build_sample_format_docx,
@@ -62,6 +63,7 @@ from .models import (
     MessageReadReceipt,
     Question,
     Subject,
+    ClassMaterial,
 )
 
 
@@ -257,6 +259,10 @@ def dashboard_view(request):
             'ungraded_attempts': ungraded_attempts,
             'recent_notices': recent_notices,
             'read_ids': read_ids,
+            'total_materials': ClassMaterial.objects.count(),
+             'recent_materials': ClassMaterial.objects.filter(mat_filter).select_related(
+                'academic_class', 'subject', 'uploaded_by'
+            ).distinct()[:5],
         }
         return render(request, 'dashboard/teacher_dashboard.html', context)
 
@@ -297,6 +303,7 @@ def dashboard_view(request):
         'recent_notices': recent_notices,
         'read_ids': read_ids,
         'unread_count': get_unread_message_count(user),
+        ClassMaterial.objects.filter(academic_class=user.student_class).filter(Q(semester='') | Q(semester=user.semester)) into 'recent_materials',
     }
     return render(request, 'dashboard/student_dashboard.html', context)
 
@@ -2046,10 +2053,19 @@ def inbox_view(request):
 
 
 @role_required(CustomUser.ROLE_ADMIN, CustomUser.ROLE_TEACHER)
+@login_required
 def compose_message_view(request):
-    form = MessageComposeForm(request.POST or None)
+    initial = {}
+    to_roll = (request.GET.get('to') or '').strip().upper()
+    if to_roll:
+        initial['recipient_roll_number'] = to_roll
+        initial['message_type'] = Message.TYPE_DIRECT
+
+    form = MessageComposeForm(request.POST or None, sender=request.user, initial=initial)
     if request.method == 'POST' and form.is_valid():
         mtype = form.cleaned_data['message_type']
+        if request.user.is_student:
+            mtype = Message.TYPE_DIRECT
         msg = Message.objects.create(
             sender=request.user,
             message_type=mtype,
@@ -2058,21 +2074,149 @@ def compose_message_view(request):
             subject=form.cleaned_data['subject'],
             body=form.cleaned_data['body'],
         )
-        # Sender automatically marks their own message as read
         MessageReadReceipt.objects.get_or_create(message=msg, user=request.user)
-        messages.success(request, 'Message / Notice sent successfully!')
+        messages.success(request, 'Message sent successfully!')
         return redirect('inbox')
 
-    all_users = CustomUser.objects.filter(is_active=True).order_by('roll_number')
+    if request.user.is_student:
+        all_users = CustomUser.objects.filter(
+            is_active=True,
+            role__in=[CustomUser.ROLE_TEACHER, CustomUser.ROLE_ADMIN],
+        ).order_by('role', 'full_name')
+    else:
+        all_users = CustomUser.objects.filter(is_active=True).order_by('roll_number')
+
     return render(request, 'messaging/compose.html', {
         'form': form,
         'all_users': all_users,
     })
-
-
 @login_required
 def message_detail_view(request, message_id):
     visible = get_visible_messages_for_user(request.user)
     msg = get_object_or_404(visible.select_related('sender', 'recipient', 'target_class'), id=message_id)
     MessageReadReceipt.objects.get_or_create(message=msg, user=request.user)
     return render(request, 'messaging/message_detail.html', {'msg': msg})
+
+@login_required
+def campus_directory_view(request):
+    role_filter = request.GET.get('role', '')
+    class_filter = request.GET.get('class_id', '')
+    semester_filter = request.GET.get('semester', '')
+    search_q = request.GET.get('q', '').strip()
+
+    base_qs = CustomUser.objects.filter(is_active=True).select_related('student_class').prefetch_related('assigned_classes')
+    faculty_count = base_qs.filter(role__in=[CustomUser.ROLE_TEACHER, CustomUser.ROLE_ADMIN]).count()
+    student_count = base_qs.filter(role=CustomUser.ROLE_STUDENT).count()
+
+    users = base_qs
+    if role_filter == 'FACULTY':
+        users = users.filter(role__in=[CustomUser.ROLE_TEACHER, CustomUser.ROLE_ADMIN])
+    elif role_filter in (CustomUser.ROLE_TEACHER, CustomUser.ROLE_STUDENT, CustomUser.ROLE_ADMIN):
+        users = users.filter(role=role_filter)
+
+    if class_filter:
+        users = users.filter(Q(student_class_id=class_filter) | Q(assigned_classes__id=class_filter)).distinct()
+    if semester_filter:
+        users = users.filter(semester=semester_filter)
+    if search_q:
+        users = users.filter(Q(roll_number__icontains=search_q) | Q(full_name__icontains=search_q))
+
+    return render(request, 'directory/campus_directory.html', {
+        'users': users.order_by('role', 'full_name'),
+        'classes': AcademicClass.objects.all(),
+        'semester_choices': CustomUser.SEMESTER_CHOICES[1:],
+        'role_filter': role_filter,
+        'class_filter': class_filter,
+        'semester_filter': semester_filter,
+        'search_q': search_q,
+        'faculty_count': faculty_count,
+        'student_count': student_count,
+    })
+
+
+@login_required
+def material_list_view(request):
+    user = request.user
+    class_filter = request.GET.get('class_id', '')
+    subject_filter = request.GET.get('subject_id', '')
+    semester_filter = request.GET.get('semester', '')
+    type_filter = request.GET.get('type', '')
+    search_q = request.GET.get('q', '').strip()
+
+    materials = ClassMaterial.objects.select_related('academic_class', 'subject', 'uploaded_by').all()
+
+    if user.is_student:
+        if user.student_class:
+            materials = materials.filter(academic_class=user.student_class).filter(
+                Q(semester='') | Q(semester=user.semester)
+            )
+            subjects = Subject.objects.filter(academic_class=user.student_class)
+        else:
+            materials = ClassMaterial.objects.none()
+            subjects = Subject.objects.none()
+    else:
+        subjects = Subject.objects.select_related('academic_class').all()
+        if class_filter:
+            materials = materials.filter(academic_class_id=class_filter)
+            subjects = subjects.filter(academic_class_id=class_filter)
+        if semester_filter:
+            materials = materials.filter(semester=semester_filter)
+
+    if subject_filter:
+        materials = materials.filter(subject_id=subject_filter)
+    if type_filter:
+        materials = materials.filter(material_type=type_filter)
+    if search_q:
+        materials = materials.filter(Q(title__icontains=search_q) | Q(description__icontains=search_q))
+
+    return render(request, 'materials/material_list.html', {
+        'materials': materials,
+        'classes': AcademicClass.objects.all(),
+        'subjects': subjects,
+        'semester_choices': CustomUser.SEMESTER_CHOICES[1:],
+        'material_types': ClassMaterial.TYPE_CHOICES,
+        'class_filter': class_filter,
+        'subject_filter': subject_filter,
+        'semester_filter': semester_filter,
+        'type_filter': type_filter,
+        'search_q': search_q,
+    })
+
+
+@role_required(CustomUser.ROLE_ADMIN, CustomUser.ROLE_TEACHER)
+def material_create_view(request):
+    form = ClassMaterialForm(request.POST or None, request.FILES or None)
+    if request.method == 'POST' and form.is_valid():
+        mat = form.save(commit=False)
+        mat.uploaded_by = request.user
+        mat.save()
+        messages.success(request, f'Study material "{mat.title}" uploaded for {mat.academic_class.name}.')
+        return redirect('material_list')
+    return render(request, 'materials/material_form.html', {'form': form, 'is_edit': False})
+
+
+@role_required(CustomUser.ROLE_ADMIN, CustomUser.ROLE_TEACHER)
+def material_edit_view(request, material_id):
+    mat = get_object_or_404(ClassMaterial, id=material_id)
+    form = ClassMaterialForm(request.POST or None, request.FILES or None, instance=mat)
+    if request.method == 'POST' and form.is_valid():
+        updated = form.save()
+        messages.success(request, f'Study material "{updated.title}" updated.')
+        return redirect('material_list')
+    return render(request, 'materials/material_form.html', {
+        'form': form,
+        'is_edit': True,
+        'material': mat,
+    })
+
+
+@role_required(CustomUser.ROLE_ADMIN)
+@require_POST
+def material_delete_view(request, material_id):
+    mat = get_object_or_404(ClassMaterial, id=material_id)
+    title = mat.title
+    if mat.file:
+        mat.file.delete(save=False)
+    mat.delete()
+    messages.success(request, f'Study material "{title}" deleted.')
+    return redirect('material_list')
