@@ -659,6 +659,7 @@ class MessageReadReceipt(models.Model):
 
     def __str__(self):
         return f"{self.user.roll_number} read #{self.message_id}"
+        
 class ClassMaterial(models.Model):
     """Study materials, notes, slides, and reference links uploaded by Teachers or Super Admin."""
     TYPE_NOTES = 'NOTES'
