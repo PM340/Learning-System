@@ -1,0 +1,69 @@
+{% extends 'base.html' %}
+{% block title %}{% if is_edit %}Edit Class Material — Acadex LMS{% else %}Upload Class Material — Acadex LMS{% endif %}{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+    <div>
+        <h3 class="fw-bold mb-0">{% if is_edit %}Edit Class Material{% else %}Upload Class Study Material{% endif %}</h3>
+        <p class="text-muted small mb-0">Share lecture notes, PDFs, slides, lab manuals, or external resource links with students.</p>
+    </div>
+    <a href="{% url 'material_list' %}" class="btn btn-outline-secondary">Back to Materials</a>
+</div>
+
+<div class="card p-4" style="max-width: 780px;">
+    {% if form.non_field_errors %}
+    <div class="alert alert-danger small">{{ form.non_field_errors|striptags }}</div>
+    {% endif %}
+    {% if form.errors %}
+    <div class="alert alert-danger small">{{ form.errors }}</div>
+    {% endif %}
+    <form method="post" enctype="multipart/form-data">
+        {% csrf_token %}
+        <div class="mb-3">
+            <label class="form-label fw-semibold">Material Title</label>
+            {{ form.title }}
+        </div>
+        <div class="row g-3 mb-3">
+            <div class="col-md-6">
+                <label class="form-label fw-semibold">Class / Department</label>
+                {{ form.academic_class }}
+            </div>
+            <div class="col-md-6">
+                <label class="form-label fw-semibold">Subject (optional)</label>
+                {{ form.subject }}
+            </div>
+            <div class="col-md-6">
+                <label class="form-label fw-semibold">Semester (optional)</label>
+                {{ form.semester }}
+            </div>
+            <div class="col-md-6">
+                <label class="form-label fw-semibold">Material Type</label>
+                {{ form.material_type }}
+            </div>
+        </div>
+        <div class="mb-3">
+            <label class="form-label fw-semibold">Upload File (.pdf, .docx, .pptx, .xlsx, images, .zip)</label>
+            {% if is_edit and material.file %}
+            <div class="small mb-2">
+                Current file: <a href="{{ material.file.url }}" target="_blank">{{ material.file.name }}</a>
+            </div>
+            {% endif %}
+            {{ form.file }}
+        </div>
+        <div class="mb-3">
+            <label class="form-label fw-semibold">{{ form.external_link.label }}</label>
+            {{ form.external_link }}
+        </div>
+        <div class="mb-4">
+            <label class="form-label fw-semibold">Description / Instructions</label>
+            {{ form.description }}
+        </div>
+        <div class="d-flex gap-2">
+            <button type="submit" class="btn btn-primary px-4">
+                <i class="bi bi-cloud-arrow-up me-1"></i>{% if is_edit %}Save Material Changes{% else %}Upload Material{% endif %}
+            </button>
+            <a href="{% url 'material_list' %}" class="btn btn-outline-secondary">Cancel</a>
+        </div>
+    </form>
+</div>
+{% endblock %}
