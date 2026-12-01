@@ -24,6 +24,7 @@ def get_visible_messages_for_user(user):
         Q(recipient=user)
         | Q(message_type=Message.TYPE_ANNOUNCEMENT, target_class__isnull=True)
         | Q(message_type=Message.TYPE_ANNOUNCEMENT, target_class=user.student_class)
+        | Q(message_type=Message.TYPE_ANNOUNCEMENT, target_class=user.student_class)
     ).distinct()
 
 
