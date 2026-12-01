@@ -2,10 +2,16 @@
 {% block title %}Compose Message / Notice — Acadex LMS{% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-4">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
     <div>
-        <h3 class="fw-bold mb-0">Compose Message or Class Notice</h3>
-        <p class="text-muted small mb-0">Send a Direct Message by Roll Number or broadcast a Class-Wide Announcement.</p>
+        <h3 class="fw-bold mb-0">{% if user.is_student %}Message Faculty (Teacher / Admin){% else %}Compose Message or Class Notice{% endif %}</h3>
+        <p class="text-muted small mb-0">
+            {% if user.is_student %}
+            Send a direct message to any Teacher or Super Admin. Need a Faculty Roll Number? Check the <a href="{% url 'campus_directory' %}?role=FACULTY">Faculty Directory</a>.
+            {% else %}
+            Send a Direct Message by Roll Number or broadcast a Class-Wide Announcement.
+            {% endif %}
+        </p>
     </div>
     <a href="{% url 'inbox' %}" class="btn btn-outline-secondary">Back to Inbox</a>
 </div>
@@ -16,23 +22,30 @@
     {% endif %}
     <form method="post">
         {% csrf_token %}
-        <div class="mb-3">
+        <div class="mb-3 {% if user.is_student %}d-none{% endif %}">
             <label class="form-label fw-semibold">{{ form.message_type.label }}</label>
             {{ form.message_type }}
         </div>
         <div id="directField" class="mb-3">
             <label class="form-label fw-semibold">{{ form.recipient_roll_number.label }}</label>
             {{ form.recipient_roll_number }}
+            {% if user.is_student %}
+            <div class="form-text">Start typing a teacher's name or Roll Number / System ID (e.g. TCH001, ADMIN001).</div>
+            {% endif %}
             <datalist id="rollNumberSuggestions">
                 {% for u in all_users %}
                 <option value="{{ u.roll_number }}">{{ u.full_name }} ({{ u.get_role_display }})</option>
                 {% endfor %}
             </datalist>
         </div>
+        {% if not user.is_student %}
         <div id="classField" class="mb-3 d-none">
             <label class="form-label fw-semibold">{{ form.target_class.label }}</label>
             {{ form.target_class }}
         </div>
+        {% else %}
+        <div id="classField" class="d-none"></div>
+        {% endif %}
         <div class="mb-3">
             <label class="form-label fw-semibold">Subject</label>
             {{ form.subject }}
