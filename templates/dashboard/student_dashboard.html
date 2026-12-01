@@ -12,9 +12,18 @@
             {% if user.semester %}&middot; <span class="badge bg-primary">{{ user.semester }}</span>{% endif %}
         </p>
     </div>
-    <div class="d-flex gap-2">
+    <div class="d-flex flex-wrap gap-2">
+        <a href="{% url 'material_list' %}" class="btn btn-primary">
+            <i class="bi bi-folder2-open me-1"></i>Class Materials
+        </a>
+        <a href="{% url 'campus_directory' %}" class="btn btn-outline-secondary">
+            <i class="bi bi-people me-1"></i>Students &amp; Faculty
+        </a>
+        <a href="{% url 'compose_message' %}" class="btn btn-outline-primary">
+            <i class="bi bi-chat-dots me-1"></i>Message Faculty
+        </a>
         <a href="{% url 'inbox' %}" class="btn btn-outline-primary position-relative">
-            <i class="bi bi-envelope-open me-1"></i>Messages & Notices
+            <i class="bi bi-envelope-open me-1"></i>Inbox
             {% if unread_count > 0 %}
             <span class="badge bg-danger ms-1">{{ unread_count }} Unread</span>
             {% endif %}
@@ -128,9 +137,35 @@
     </div>
 
     <div class="col-lg-5">
+        <div class="card mb-4">
+            <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+                <h6 class="fw-bold mb-0"><i class="bi bi-folder2-open me-2 text-primary"></i>Latest Class Materials</h6>
+                <a href="{% url 'material_list' %}" class="btn btn-sm btn-outline-primary">View All</a>
+            </div>
+            <div class="list-group list-group-flush">
+                {% for mat in recent_materials %}
+                <div class="list-group-item py-3 d-flex justify-content-between align-items-center gap-2">
+                    <div>
+                        <div class="fw-semibold small">{{ mat.title }}</div>
+                        <div class="text-muted" style="font-size: 0.78rem;">
+                            {% if mat.subject %}{{ mat.subject.code }} &middot; {% endif %}{{ mat.get_material_type_display }} &middot; By {{ mat.uploaded_by.full_name }}
+                        </div>
+                    </div>
+                    {% if mat.file %}
+                    <a href="{{ mat.file.url }}" target="_blank" class="btn btn-sm btn-outline-primary">Download</a>
+                    {% elif mat.external_link %}
+                    <a href="{{ mat.external_link }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-info text-dark">Open</a>
+                    {% endif %}
+                </div>
+                {% empty %}
+                <div class="p-4 text-center text-muted small">No study materials uploaded for your class yet.</div>
+                {% endfor %}
+            </div>
+        </div>
+
         <div class="card">
             <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
-                <h6 class="fw-bold mb-0"><i class="bi bi-megaphone me-2 text-danger"></i>Notice Board & Inbox</h6>
+                <h6 class="fw-bold mb-0"><i class="bi bi-megaphone me-2 text-danger"></i>Notice Board &amp; Inbox</h6>
                 {% if unread_count > 0 %}
                 <span class="badge bg-danger rounded-pill">{{ unread_count }} unread</span>
                 {% endif %}
