@@ -11,6 +11,7 @@ from .models import (
     Message,
     Question,
     Subject,
+    ClassMaterial,
 )
 
 
@@ -411,21 +412,36 @@ class MessageComposeForm(forms.Form):
     body = forms.CharField(
         widget=forms.Textarea(attrs={'class': 'form-control', 'rows': 5, 'placeholder': 'Write your message or announcement here...'}),
     )
+   def __init__(self, *args, sender=None, **kwargs):
+        self.sender = sender
+        super().__init__(*args, **kwargs)
+        if sender and sender.is_student:
+            self.fields['message_type'].choices = [
+                (Message.TYPE_DIRECT, 'Direct Message to Faculty (Teacher / Admin)'),
+            ]
+            self.fields['message_type'].initial = Message.TYPE_DIRECT
+            self.fields['recipient_roll_number'].label = 'Faculty Roll Number / System ID (Teacher or Admin)'
+            self.fields['recipient_roll_number'].widget.attrs['placeholder'] = 'e.g. TCH001 or ADMIN001'
 
     def clean(self):
         cleaned = super().clean()
         mtype = cleaned.get('message_type')
+        if self.sender and self.sender.is_student:
+            mtype = Message.TYPE_DIRECT
+            cleaned['message_type'] = Message.TYPE_DIRECT
+
         roll = (cleaned.get('recipient_roll_number') or '').strip().upper()
         if mtype == Message.TYPE_DIRECT:
             if not roll:
-                raise ValidationError('Please enter a Recipient Roll Number for Direct Messages.')
+                raise ValidationError('Please enter a Recipient Roll Number / System ID for Direct Messages.')
             try:
                 recipient = CustomUser.objects.get(roll_number=roll, is_active=True)
-                cleaned['recipient_user'] = recipient
             except CustomUser.DoesNotExist:
                 raise ValidationError(f'No active user found with Roll Number "{roll}".')
+            if self.sender and self.sender.is_student and recipient.role not in (CustomUser.ROLE_TEACHER, CustomUser.ROLE_ADMIN):
+                raise ValidationError('Students can only send direct messages to Faculty (Teachers or Super Admin).')
+            cleaned['recipient_user'] = recipient
         return cleaned
-
 
 class PdfQuestionUploadForm(forms.Form):
     MODE_AUTO = 'auto'
