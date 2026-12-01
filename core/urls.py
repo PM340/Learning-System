@@ -67,4 +67,12 @@ urlpatterns = [
     path('messages/', views.inbox_view, name='inbox'),
     path('messages/compose/', views.compose_message_view, name='compose_message'),
     path('messages/<int:message_id>/', views.message_detail_view, name='message_detail'),
+    # Students & Faculty Directory
+    path('directory/', views.campus_directory_view, name='campus_directory'),
+
+    # Class Study Materials
+    path('materials/', views.material_list_view, name='material_list'),
+    path('materials/upload/', views.material_create_view, name='material_create'),
+    path('materials/<int:material_id>/edit/', views.material_edit_view, name='material_edit'),
+    path('materials/<int:material_id>/delete/', views.material_delete_view, name='material_delete'),
 ]
