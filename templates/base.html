@@ -192,21 +192,25 @@
             <a class="nav-link {% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}" href="{% url 'dashboard' %}">
                 <i class="bi bi-speedometer2"></i> Dashboard
             </a>
+            <a class="nav-link {% if 'directory' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'campus_directory' %}">
+                <i class="bi bi-person-lines-fill"></i> Students &amp; Faculty
+            </a>
             <a class="nav-link {% if 'inbox' in request.resolver_match.url_name or 'message' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'inbox' %}">
                 <i class="bi bi-chat-left-text"></i> Messages &amp; Notices
                 {% if unread_message_count > 0 %}
                 <span class="badge bg-danger ms-auto rounded-pill">{{ unread_message_count }}</span>
                 {% endif %}
             </a>
-            {% if user.is_super_admin or user.is_teacher %}
             <a class="nav-link {% if request.resolver_match.url_name == 'compose_message' %}active{% endif %}" href="{% url 'compose_message' %}">
-                <i class="bi bi-megaphone"></i> Send Notice / DM
+                <i class="bi bi-megaphone"></i> {% if user.is_student %}Message Faculty{% else %}Send Notice / DM{% endif %}
             </a>
-            {% endif %}
         </nav>
 
         <div class="sidebar-heading">Academics</div>
         <nav class="nav flex-column">
+            <a class="nav-link {% if 'material' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'material_list' %}">
+                <i class="bi bi-folder2-open"></i> Class Materials
+            </a>
             {% if user.is_super_admin or user.is_teacher %}
             <a class="nav-link {% if 'question' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'question_bank' %}">
                 <i class="bi bi-database"></i> Question Bank
@@ -269,21 +273,25 @@
                 <a class="nav-link {% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}" href="{% url 'dashboard' %}">
                     <i class="bi bi-speedometer2"></i> Dashboard
                 </a>
+                <a class="nav-link {% if 'directory' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'campus_directory' %}">
+                    <i class="bi bi-person-lines-fill"></i> Students &amp; Faculty
+                </a>
                 <a class="nav-link {% if 'inbox' in request.resolver_match.url_name or 'message' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'inbox' %}">
                     <i class="bi bi-chat-left-text"></i> Messages & Notices
                     {% if unread_message_count > 0 %}
                     <span class="badge bg-danger ms-auto rounded-pill">{{ unread_message_count }}</span>
                     {% endif %}
                 </a>
-                {% if user.is_super_admin or user.is_teacher %}
                 <a class="nav-link {% if request.resolver_match.url_name == 'compose_message' %}active{% endif %}" href="{% url 'compose_message' %}">
-                    <i class="bi bi-megaphone"></i> Send Notice / DM
+                    <i class="bi bi-megaphone"></i> {% if user.is_student %}Message Faculty{% else %}Send Notice / DM{% endif %}
                 </a>
-                {% endif %}
             </nav>
 
             <div class="sidebar-heading">Academics</div>
             <nav class="nav flex-column">
+                <a class="nav-link {% if 'material' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'material_list' %}">
+                    <i class="bi bi-folder2-open"></i> Class Materials
+                </a>
                 {% if user.is_super_admin or user.is_teacher %}
                 <a class="nav-link {% if 'question' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'question_bank' %}">
                     <i class="bi bi-database"></i> Question Bank
