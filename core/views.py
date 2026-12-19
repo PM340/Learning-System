@@ -430,7 +430,7 @@ def bulk_onboarding_view(request):
         default_role_override = form.cleaned_data.get('default_role') or ''
         default_sem_override = form.cleaned_data.get('default_semester') or ''
         try:
-            df = pd.read_excel(excel_file, dtype=str).fillna('')
+            df = openpyxl(excel_file, dtype=str).fillna('')
         except Exception as exc:
             messages.error(request, f'Could not read Excel file: {exc}')
             return redirect('bulk_onboarding')
