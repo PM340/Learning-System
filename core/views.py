@@ -2027,7 +2027,17 @@ def export_attendance_excel(request):
 def printable_attendance_register(request):
     data = _build_attendance_report_data(request)
     data['generated_at'] = timezone.now()
+
+    # Use assigned subject teacher if filtered by subject, otherwise logged-in user
+    selected_subject = data.get('selected_subject')
+    if selected_subject and getattr(selected_subject, 'teacher', None):
+        teacher = selected_subject.teacher
+        data['teacher_name'] = teacher.get_full_name() or teacher.username
+    else:
+        data['teacher_name'] = request.user.get_full_name() or request.user.username
+
     return render(request, 'attendance/printable_register.html', data)
+
 
 
 # ---------------------------------------------------------------------------
