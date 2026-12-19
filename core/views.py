@@ -303,8 +303,10 @@ def dashboard_view(request):
         'recent_notices': recent_notices,
         'read_ids': read_ids,
         'unread_count': get_unread_message_count(user),
-        ClassMaterial.objects.filter(academic_class=user.student_class).filter(Q(semester='') | Q(semester=user.semester)) into 'recent_materials',
-    }
+        'recent_materials': ClassMaterial.objects.filter(
+    academic_class=user.student_class
+).filter(Q(semester='') | Q(semester=user.semester)),
+ }
     return render(request, 'dashboard/student_dashboard.html', context)
 
 
