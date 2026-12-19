@@ -427,13 +427,12 @@ def bulk_onboarding_view(request):
     form = BulkOnboardingForm(request.POST or None, request.FILES or None)
     upload_summary = None
 
-       if request.method == 'POST' and form.is_valid():
+    if request.method == 'POST' and form.is_valid():
         excel_file = form.cleaned_data['excel_file']
         default_role_override = form.cleaned_data.get('default_role') or ''
         default_sem_override = form.cleaned_data.get('default_semester') or ''
         try:
             wb = openpyxl.load_workbook(excel_file, data_only=True)
-            ...
             sheet = wb.active
             raw_rows = list(sheet.iter_rows(values_only=True))
         except Exception as exc:
@@ -461,12 +460,6 @@ def bulk_onboarding_view(request):
             return redirect('bulk_onboarding')
 
         col_map = _normalize_excel_columns(headers)
-
-        if df.empty:
-            messages.error(request, 'The uploaded Excel sheet has no data rows.')
-            return redirect('bulk_onboarding')
-
-        col_map = _normalize_excel_columns(df)
         required_keys = {'roll_number', 'full_name', 'class_name'}
         if not required_keys.issubset(col_map.keys()) or ('role' not in col_map and not default_role_override):
             messages.error(
