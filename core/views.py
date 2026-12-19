@@ -7,7 +7,7 @@ import zipfile
 from datetime import datetime
 
 import openpyxl
-import pandas as pd
+#import pandas as pd
 from openpyxl.styles import Alignment, Font, PatternFill
 from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
