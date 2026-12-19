@@ -7,12 +7,13 @@ import zipfile
 from datetime import datetime
 
 import openpyxl
-#import pandas as pd
+import pandas as pd
 from openpyxl.styles import Alignment, Font, PatternFill
 from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
-from django.db import transaction
+from django.contrib.auth.hashers import make_password
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -29,6 +30,7 @@ from .forms import (
     AssignmentGradeForm,
     AssignmentSubmissionForm,
     BulkOnboardingForm,
+    ClassMaterialForm,
     ExamForm,
     ForcePasswordChangeForm,
     LoginForm,
@@ -39,7 +41,6 @@ from .forms import (
     QuestionForm,
     SubjectForm,
     UserCreateForm,
-    ClassMaterialForm,
 )
 from .services import (
     build_sample_format_docx,
@@ -54,6 +55,7 @@ from .models import (
     AssignmentSubmission,
     AttendanceRecord,
     AttendanceSession,
+    ClassMaterial,
     CustomUser,
     Exam,
     ExamAnswer,
@@ -63,7 +65,6 @@ from .models import (
     MessageReadReceipt,
     Question,
     Subject,
-    ClassMaterial,
 )
 
 
@@ -234,11 +235,14 @@ def dashboard_view(request):
     if user.is_teacher:
         assigned_classes = user.assigned_classes.all()
         class_filter = Q(academic_class__in=assigned_classes) | Q(created_by=user)
+        mat_filter = Q(academic_class__in=assigned_classes) | Q(uploaded_by=user)
         if not assigned_classes.exists():
             class_filter = Q()  # Show all if no specific class restriction assigned
+            mat_filter = Q()
 
         exams = Exam.objects.filter(class_filter).select_related('academic_class', 'subject').distinct()[:6]
         assignments = Assignment.objects.filter(class_filter).select_related('academic_class', 'subject').distinct()[:6]
+        recent_materials = ClassMaterial.objects.filter(mat_filter).select_related('academic_class', 'subject', 'uploaded_by').distinct()[:5]
         ungraded_submissions = AssignmentSubmission.objects.filter(
             marks_obtained__isnull=True
         ).select_related('assignment', 'student')[:6]
@@ -252,17 +256,15 @@ def dashboard_view(request):
             'total_questions': Question.objects.count(),
             'total_exams': Exam.objects.count(),
             'total_assignments': Assignment.objects.count(),
+            'total_materials': ClassMaterial.objects.count(),
             'sessions_taken': AttendanceSession.objects.filter(taken_by=user).count(),
             'exams': exams,
             'assignments': assignments,
+            'recent_materials': recent_materials,
             'ungraded_submissions': ungraded_submissions,
             'ungraded_attempts': ungraded_attempts,
             'recent_notices': recent_notices,
             'read_ids': read_ids,
-            'total_materials': ClassMaterial.objects.count(),
-             'recent_materials': ClassMaterial.objects.filter(mat_filter).select_related(
-                'academic_class', 'subject', 'uploaded_by'
-            ).distinct()[:5],
         }
         return render(request, 'dashboard/teacher_dashboard.html', context)
 
@@ -285,6 +287,12 @@ def dashboard_view(request):
         sub.assignment_id: sub
         for sub in AssignmentSubmission.objects.filter(student=user)
     }
+    recent_materials = (
+        ClassMaterial.objects.filter(academic_class=student_class)
+        .filter(Q(semester='') | Q(semester=user.semester))
+        .select_related('subject', 'uploaded_by')[:5]
+        if student_class else ClassMaterial.objects.none()
+    )
 
     att_records = AttendanceRecord.objects.filter(student=user)
     total_att = att_records.count()
@@ -297,16 +305,14 @@ def dashboard_view(request):
         'attempts_map': attempts_map,
         'assignments': assignments[:6],
         'submissions_map': submissions_map,
+        'recent_materials': recent_materials,
         'total_att': total_att,
         'present_att': present_att,
         'overall_attendance_pct': overall_attendance_pct,
         'recent_notices': recent_notices,
         'read_ids': read_ids,
         'unread_count': get_unread_message_count(user),
-        'recent_materials': ClassMaterial.objects.filter(
-    academic_class=user.student_class
-).filter(Q(semester='') | Q(semester=user.semester)),
- }
+    }
     return render(request, 'dashboard/student_dashboard.html', context)
 
 
@@ -404,21 +410,42 @@ def _split_classes_and_semester(raw_class_str):
     return cleaned_classes, inferred_sem
 
 
+def _scalar_cell_str(row, col_key):
+    """Safely extract a scalar trimmed string from a DataFrame row."""
+    if not col_key:
+        return ''
+    val = row[col_key]
+    if isinstance(val, pd.Series):
+        val = val.iloc[0] if len(val) > 0 else ''
+    if val is None or pd.isna(val):
+        return ''
+    txt = str(val).strip()
+    return '' if txt.upper() == 'NAN' else txt
+
+
 def _get_or_create_academic_class(class_name, created_classes_tracker):
-    academic_class = AcademicClass.objects.filter(name__iexact=class_name).first()
+    clean_name = str(class_name or '').strip()[:100]
+    if not clean_name:
+        return None
+    academic_class = AcademicClass.objects.filter(name__iexact=clean_name).first()
     if not academic_class:
-        base_code = re.sub(r'[^A-Z0-9]+', '', class_name.upper())[:15] or 'CLS'
+        base_code = re.sub(r'[^A-Z0-9]+', '', clean_name.upper())[:15] or 'CLS'
         code = base_code
         suffix = 1
         while AcademicClass.objects.filter(code=code).exists():
             code = f"{base_code}{suffix}"
             suffix += 1
-        academic_class = AcademicClass.objects.create(
-            name=class_name,
-            code=code,
-            description=f'Auto-created during bulk onboarding for {class_name}',
-        )
-        created_classes_tracker.append(academic_class.name)
+        try:
+            academic_class = AcademicClass.objects.create(
+                name=clean_name,
+                code=code,
+                description=f'Auto-created during bulk onboarding for {clean_name}',
+            )
+            created_classes_tracker.append(academic_class.name)
+        except IntegrityError:
+            academic_class = AcademicClass.objects.filter(
+                Q(name__iexact=clean_name) | Q(code=code)
+            ).first()
     return academic_class
 
 
@@ -432,34 +459,21 @@ def bulk_onboarding_view(request):
         default_role_override = form.cleaned_data.get('default_role') or ''
         default_sem_override = form.cleaned_data.get('default_semester') or ''
         try:
-            wb = openpyxl.load_workbook(excel_file, data_only=True)
-            sheet = wb.active
-            raw_rows = list(sheet.iter_rows(values_only=True))
+            excel_file.seek(0)
+            raw_bytes = excel_file.read()
+            if not raw_bytes:
+                messages.error(request, 'The uploaded Excel file is empty.')
+                return redirect('bulk_onboarding')
+            df = pd.read_excel(io.BytesIO(raw_bytes), dtype=str, engine='openpyxl').fillna('')
         except Exception as exc:
             messages.error(request, f'Could not read Excel file: {exc}')
             return redirect('bulk_onboarding')
 
-        if len(raw_rows) <= 1:
+        if df.empty:
             messages.error(request, 'The uploaded Excel sheet has no data rows.')
             return redirect('bulk_onboarding')
 
-        headers = [str(cell).strip() if cell is not None else '' for cell in raw_rows[0]]
-        rows = []
-        for raw_row in raw_rows[1:]:
-            if not any(raw_row):
-                continue
-            row_dict = {
-                headers[idx]: (str(raw_row[idx]).strip() if idx < len(raw_row) and raw_row[idx] is not None else '')
-                for idx in range(len(headers))
-                if headers[idx]
-            }
-            rows.append(row_dict)
-
-        if not rows:
-            messages.error(request, 'The uploaded Excel sheet has no data rows.')
-            return redirect('bulk_onboarding')
-
-        col_map = _normalize_excel_columns(headers)
+        col_map = _normalize_excel_columns(df)
         required_keys = {'roll_number', 'full_name', 'class_name'}
         if not required_keys.issubset(col_map.keys()) or ('role' not in col_map and not default_role_override):
             messages.error(
@@ -468,92 +482,131 @@ def bulk_onboarding_view(request):
             )
             return redirect('bulk_onboarding')
 
+        # Parse rows and pre-hash passwords for new users BEFORE acquiring the DB write lock
+        # to avoid long-running SQLite transactions ("database is locked").
+        existing_rolls = set(CustomUser.objects.values_list('roll_number', flat=True))
+        seen_new_rolls = set()
+        prepared_rows = []
+        skipped_count = 0
+
+        for _, row in df.iterrows():
+            roll = _scalar_cell_str(row, col_map['roll_number']).upper()[:50]
+            name = _scalar_cell_str(row, col_map['full_name'])[:150]
+            class_raw = _scalar_cell_str(row, col_map['class_name'])
+            role_raw = _scalar_cell_str(row, col_map.get('role'))
+            sem_raw = _scalar_cell_str(row, col_map.get('semester'))
+
+            if not roll:
+                skipped_count += 1
+                continue
+
+            if not name:
+                name = roll
+
+            if default_role_override:
+                role = default_role_override
+            else:
+                role = _parse_role(role_raw)
+
+            class_names, embedded_sem = _split_classes_and_semester(class_raw)
+            semester = ''
+            if role == CustomUser.ROLE_STUDENT:
+                semester = _normalize_semester(sem_raw) or embedded_sem or default_sem_override
+
+            default_pwd = f"{roll}@2026"
+            needs_hash = roll not in existing_rolls and roll not in seen_new_rolls
+            password_hash = make_password(default_pwd) if needs_hash else None
+            if needs_hash:
+                seen_new_rolls.add(roll)
+
+            prepared_rows.append({
+                'roll': roll,
+                'name': name,
+                'class_names': class_names,
+                'role': role,
+                'role_raw': role_raw,
+                'semester': semester,
+                'default_pwd': default_pwd,
+                'password_hash': password_hash,
+            })
+
+        if not prepared_rows:
+            messages.error(request, 'No valid rows with a Roll Number were found in the uploaded Excel sheet.')
+            return redirect('bulk_onboarding')
+
         created_count = 0
         updated_count = 0
-        skipped_count = 0
         created_classes = []
         credentials_rows = []
 
-        with transaction.atomic():
-            for row in rows:
-                roll = str(row.get(col_map['roll_number'], '')).strip().upper()
-                name = str(row.get(col_map['full_name'], '')).strip()
-                class_raw = str(row.get(col_map['class_name'], '')).strip()
-                role_raw = str(row.get(col_map['role'], '')).strip() if 'role' in col_map else ''
-                sem_raw = str(row.get(col_map['semester'], '')).strip() if 'semester' in col_map else ''
+        try:
+            with transaction.atomic():
+                for item in prepared_rows:
+                    roll = item['roll']
+                    name = item['name']
+                    role = item['role']
+                    semester = item['semester']
+                    default_pwd = item['default_pwd']
 
+                    matched_classes = [
+                        cls_obj for cname in item['class_names']
+                        if (cls_obj := _get_or_create_academic_class(cname, created_classes)) is not None
+                    ]
+                    primary_class = matched_classes[0] if matched_classes else None
 
-                if not roll or roll == 'NAN':
-                    skipped_count += 1
-                    continue
+                    user, created = CustomUser.objects.get_or_create(
+                        roll_number=roll,
+                        defaults={
+                            'full_name': name,
+                            'role': role,
+                            'password': item['password_hash'] or make_password(default_pwd),
+                            'student_class': primary_class if role == CustomUser.ROLE_STUDENT else None,
+                            'semester': semester if role == CustomUser.ROLE_STUDENT else '',
+                            'must_change_password': True,
+                            'is_staff': role == CustomUser.ROLE_ADMIN,
+                        },
+                    )
+                    if created:
+                        if role == CustomUser.ROLE_TEACHER and matched_classes:
+                            user.assigned_classes.add(*matched_classes)
+                        created_count += 1
+                        status_label = 'Created'
+                    else:
+                        user.full_name = name
+                        # Never silently demote an existing superuser account via Excel upload
+                        if not user.is_superuser:
+                            user.role = role
+                            user.is_staff = (role == CustomUser.ROLE_ADMIN)
+                        effective_role = user.role
+                        if effective_role == CustomUser.ROLE_STUDENT:
+                            if primary_class:
+                                user.student_class = primary_class
+                            if semester:
+                                user.semester = semester
+                        elif effective_role == CustomUser.ROLE_TEACHER and matched_classes:
+                            user.assigned_classes.add(*matched_classes)
+                        user.save()
+                        updated_count += 1
+                        status_label = 'Updated (Existing Password Kept)'
 
-                if not name:
-                    name = roll
+                    if user.role == CustomUser.ROLE_TEACHER:
+                        all_cls = list(user.assigned_classes.all())
+                        cls_display = ', '.join(c.name for c in all_cls) if all_cls else 'General'
+                    else:
+                        cls_display = user.student_class.name if user.student_class else 'General'
 
-                if default_role_override:
-                    role = default_role_override
-                else:
-                    role = _parse_role(role_raw)
-
-                class_names, embedded_sem = _split_classes_and_semester(class_raw)
-                matched_classes = [
-                    _get_or_create_academic_class(cname, created_classes)
-                    for cname in class_names
-                ]
-                primary_class = matched_classes[0] if matched_classes else None
-
-                semester = ''
-                if role == CustomUser.ROLE_STUDENT:
-                    semester = _normalize_semester(sem_raw) or embedded_sem or default_sem_override
-
-                default_pwd = f"{roll}@2026"
-                user, created = CustomUser.objects.get_or_create(
-                    roll_number=roll,
-                    defaults={
-                        'full_name': name,
-                        'role': role,
-                        'student_class': primary_class if role == CustomUser.ROLE_STUDENT else None,
-                        'semester': semester if role == CustomUser.ROLE_STUDENT else '',
-                        'must_change_password': True,
-                        'is_staff': role == CustomUser.ROLE_ADMIN,
-                    },
-                )
-                if created:
-                    user.set_password(default_pwd)
-                    user.save()
-                    if role == CustomUser.ROLE_TEACHER and matched_classes:
-                        user.assigned_classes.add(*matched_classes)
-                    created_count += 1
-                    status_label = 'Created'
-                else:
-                    user.full_name = name
-                    user.role = role
-                    if role == CustomUser.ROLE_STUDENT:
-                        if primary_class:
-                            user.student_class = primary_class
-                        if semester:
-                            user.semester = semester
-                    elif role == CustomUser.ROLE_TEACHER and matched_classes:
-                        user.assigned_classes.add(*matched_classes)
-                    user.save()
-                    updated_count += 1
-                    status_label = 'Updated (Existing Password Kept)'
-
-                if role == CustomUser.ROLE_TEACHER:
-                    all_cls = list(user.assigned_classes.all())
-                    cls_display = ', '.join(c.name for c in all_cls) if all_cls else 'General'
-                else:
-                    cls_display = user.student_class.name if user.student_class else 'General'
-
-                credentials_rows.append({
-                    'roll_number': user.roll_number,
-                    'full_name': user.full_name,
-                    'class_name': cls_display,
-                    'semester': user.semester or '—',
-                    'role': user.get_role_display(),
-                    'default_password': default_pwd if created else (default_pwd if user.must_change_password else 'Private Password Active'),
-                    'status': status_label,
-                })
+                    credentials_rows.append({
+                        'roll_number': user.roll_number,
+                        'full_name': user.full_name,
+                        'class_name': cls_display,
+                        'semester': user.semester or '—',
+                        'role': user.get_role_display(),
+                        'default_password': default_pwd if created else (default_pwd if user.must_change_password else 'Private Password Active'),
+                        'status': status_label,
+                    })
+        except Exception as exc:
+            messages.error(request, f'Onboarding could not be completed: {exc}')
+            return redirect('bulk_onboarding')
 
         request.session['last_onboarding_credentials'] = credentials_rows
         upload_summary = {
@@ -2048,17 +2101,7 @@ def export_attendance_excel(request):
 def printable_attendance_register(request):
     data = _build_attendance_report_data(request)
     data['generated_at'] = timezone.now()
-
-    # Use assigned subject teacher if filtered by subject, otherwise logged-in user
-    selected_subject = data.get('selected_subject')
-    if selected_subject and getattr(selected_subject, 'teacher', None):
-        teacher = selected_subject.teacher
-        data['teacher_name'] = teacher.get_full_name() or teacher.username
-    else:
-        data['teacher_name'] = request.user.get_full_name() or request.user.username
-
     return render(request, 'attendance/printable_register.html', data)
-
 
 
 # ---------------------------------------------------------------------------
@@ -2083,7 +2126,6 @@ def inbox_view(request):
     })
 
 
-@role_required(CustomUser.ROLE_ADMIN, CustomUser.ROLE_TEACHER)
 @login_required
 def compose_message_view(request):
     initial = {}
@@ -2105,6 +2147,7 @@ def compose_message_view(request):
             subject=form.cleaned_data['subject'],
             body=form.cleaned_data['body'],
         )
+        # Sender automatically marks their own message as read
         MessageReadReceipt.objects.get_or_create(message=msg, user=request.user)
         messages.success(request, 'Message sent successfully!')
         return redirect('inbox')
@@ -2121,12 +2164,19 @@ def compose_message_view(request):
         'form': form,
         'all_users': all_users,
     })
+
+
 @login_required
 def message_detail_view(request, message_id):
     visible = get_visible_messages_for_user(request.user)
     msg = get_object_or_404(visible.select_related('sender', 'recipient', 'target_class'), id=message_id)
     MessageReadReceipt.objects.get_or_create(message=msg, user=request.user)
     return render(request, 'messaging/message_detail.html', {'msg': msg})
+
+
+# ---------------------------------------------------------------------------
+# Students & Faculty Directory (Visible to Students, Teachers, and Admin)
+# ---------------------------------------------------------------------------
 
 @login_required
 def campus_directory_view(request):
@@ -2164,6 +2214,10 @@ def campus_directory_view(request):
         'student_count': student_count,
     })
 
+
+# ---------------------------------------------------------------------------
+# Class Study Materials (Upload by Teachers & Admin, View/Download by Students)
+# ---------------------------------------------------------------------------
 
 @login_required
 def material_list_view(request):
@@ -2251,3 +2305,4 @@ def material_delete_view(request, material_id):
     mat.delete()
     messages.success(request, f'Study material "{title}" deleted.')
     return redirect('material_list')
+
