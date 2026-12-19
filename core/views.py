@@ -427,12 +427,13 @@ def bulk_onboarding_view(request):
     form = BulkOnboardingForm(request.POST or None, request.FILES or None)
     upload_summary = None
 
-    if request.method == 'POST' and form.is_valid():
+       if request.method == 'POST' and form.is_valid():
         excel_file = form.cleaned_data['excel_file']
         default_role_override = form.cleaned_data.get('default_role') or ''
         default_sem_override = form.cleaned_data.get('default_semester') or ''
-                try:
+        try:
             wb = openpyxl.load_workbook(excel_file, data_only=True)
+            ...
             sheet = wb.active
             raw_rows = list(sheet.iter_rows(values_only=True))
         except Exception as exc:
