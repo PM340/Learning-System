@@ -28,9 +28,10 @@
 
 <div class="card p-4 bg-white">
     <div class="text-center border-bottom border-dark pb-2 mb-3">
-        <h5 class="fw-bold text-uppercase mb-1">Acadex LMS — Official Class Attendance Register</h5>
+        <h5 class="fw-bold text-uppercase mb-1">Official Class Attendance Register</h5>
         <div class="d-flex justify-content-between small fw-semibold px-2">
             <span>Class / Department: {{ selected_class.name|default:'All' }}</span>
+            <span>Teacher: {{ teacher_name }}</span>
             <span>Date Range: {{ start_date|default:'Start' }} to {{ end_date|default:'Present' }}</span>
             <span>Printed: {{ generated_at|date:"M d, Y H:i" }}</span>
         </div>
@@ -74,9 +75,12 @@
     </div>
 
     <div class="row pt-4 mt-2 small fw-semibold">
-        <div class="col-4 text-start">Faculty Signature: ______________________</div>
-        <div class="col-4 text-center">Class Coordinator: ______________________</div>
-        <div class="col-4 text-end">Principal / Admin Seal: ______________________</div>
+        <div class="col-4 text-start">
+            Faculty Name: {{ teacher_name }}<br>
+            Faculty Signature: ______________________
+        </div>
+        <div class="col-4 text-center pt-3">Class Coordinator: ______________________</div>
+        <div class="col-4 text-end pt-3">Principal / Admin Seal: ______________________</div>
     </div>
 </div>
 {% endblock %}
