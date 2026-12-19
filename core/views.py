@@ -476,11 +476,12 @@ def bulk_onboarding_view(request):
 
         with transaction.atomic():
             for row in rows:
-                roll = str(row[col_map['roll_number']]).strip().upper()
-                name = str(row[col_map['full_name']]).strip()
-                class_raw = str(row[col_map['class_name']]).strip()
-                role_raw = str(row[col_map['role']]).strip() if 'role' in col_map else ''
-                sem_raw = str(row[col_map['semester']]).strip() if 'semester' in col_map else ''
+                roll = str(row.get(col_map['roll_number'], '')).strip().upper()
+                name = str(row.get(col_map['full_name'], '')).strip()
+                class_raw = str(row.get(col_map['class_name'], '')).strip()
+                role_raw = str(row.get(col_map['role'], '')).strip() if 'role' in col_map else ''
+                sem_raw = str(row.get(col_map['semester'], '')).strip() if 'semester' in col_map else ''
+
 
                 if not roll or roll == 'NAN':
                     skipped_count += 1
