@@ -475,7 +475,7 @@ def bulk_onboarding_view(request):
         credentials_rows = []
 
         with transaction.atomic():
-            for _, row in df.iterrows():
+            for row in rows:
                 roll = str(row[col_map['roll_number']]).strip().upper()
                 name = str(row[col_map['full_name']]).strip()
                 class_raw = str(row[col_map['class_name']]).strip()
