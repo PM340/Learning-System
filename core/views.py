@@ -429,11 +429,35 @@ def bulk_onboarding_view(request):
         excel_file = form.cleaned_data['excel_file']
         default_role_override = form.cleaned_data.get('default_role') or ''
         default_sem_override = form.cleaned_data.get('default_semester') or ''
-        try:
-            df = openpyxl(excel_file, dtype=str).fillna('')
+                try:
+            wb = openpyxl.load_workbook(excel_file, data_only=True)
+            sheet = wb.active
+            raw_rows = list(sheet.iter_rows(values_only=True))
         except Exception as exc:
             messages.error(request, f'Could not read Excel file: {exc}')
             return redirect('bulk_onboarding')
+
+        if len(raw_rows) <= 1:
+            messages.error(request, 'The uploaded Excel sheet has no data rows.')
+            return redirect('bulk_onboarding')
+
+        headers = [str(cell).strip() if cell is not None else '' for cell in raw_rows[0]]
+        rows = []
+        for raw_row in raw_rows[1:]:
+            if not any(raw_row):
+                continue
+            row_dict = {
+                headers[idx]: (str(raw_row[idx]).strip() if idx < len(raw_row) and raw_row[idx] is not None else '')
+                for idx in range(len(headers))
+                if headers[idx]
+            }
+            rows.append(row_dict)
+
+        if not rows:
+            messages.error(request, 'The uploaded Excel sheet has no data rows.')
+            return redirect('bulk_onboarding')
+
+        col_map = _normalize_excel_columns(headers)
 
         if df.empty:
             messages.error(request, 'The uploaded Excel sheet has no data rows.')
